@@ -2,6 +2,7 @@ package scenario
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,6 +44,29 @@ func TestValidateRejectsUnsupportedProtocol(t *testing.T) {
 	assertDiagnostic(t, "unsupported-protocol.yaml", "devices[0].protocol", CodeUnsupportedProtocol)
 }
 
+func TestLoadRejectsUnknownFields(t *testing.T) {
+	_, err := Load(filepath.Join("testdata", "invalid", "unknown-field.yaml"))
+	if err == nil {
+		t.Fatal("Load() accepted unknown field")
+	}
+	if !strings.Contains(err.Error(), "field surprise not found") {
+		t.Fatalf("Load() error = %v, want unknown field rejection", err)
+	}
+}
+
+func TestLoadPlanReturnsDiagnosticsForInvalidConfig(t *testing.T) {
+	plan, diagnostics := LoadPlan(filepath.Join("testdata", "invalid", "unsupported-protocol.yaml"))
+	if plan != nil {
+		t.Fatalf("LoadPlan() plan = %+v, want nil", plan)
+	}
+	if !diagnostics.HasErrors() {
+		t.Fatal("LoadPlan() diagnostics empty, want unsupported protocol diagnostic")
+	}
+	if diagnostics[0].Path != "devices[0].protocol" || diagnostics[0].Code != CodeUnsupportedProtocol {
+		t.Fatalf("LoadPlan() diagnostics = %+v, want unsupported protocol diagnostic", diagnostics)
+	}
+}
+
 func TestCompilePlanModbusFactory(t *testing.T) {
 	plan, diagnostics := LoadPlan("../../examples/modbus-factory.yaml")
 	if diagnostics.HasErrors() {
@@ -77,6 +101,9 @@ func TestCompilePlanModbusFactory(t *testing.T) {
 	}
 	if plan.Faults[0].At != 30*time.Second || plan.Faults[0].Target != TargetID("factory-controller") || plan.Faults[0].Kind != FaultKindWarning {
 		t.Fatalf("first fault = %+v, want warning at 30s", plan.Faults[0])
+	}
+	if plan.Faults[1].At != time.Minute || plan.Faults[1].Kind != FaultKindRecover {
+		t.Fatalf("second fault = %+v, want recovery at 60s preserving source order", plan.Faults[1])
 	}
 }
 
