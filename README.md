@@ -6,7 +6,7 @@ Diorama creates programmable miniature worlds for testing gateway and device beh
 
 Use it when you need repeatable connected-device scenarios that are easy to observe, distort, reset, and run in CI.
 
-The v0.2 scenario contract is documented in [docs/configuration/v0.2.md](docs/configuration/v0.2.md). It defines the next deterministic runtime plan format and is separate from the v0.1 proof runner below.
+The v0.2 scenario contract is documented in [docs/configuration/v0.2.md](docs/configuration/v0.2.md). It defines the deterministic runtime plan format used by the scenario runtime kernel.
 
 ## Quickstart
 
@@ -55,6 +55,20 @@ Check the demo contract without a live broker:
 
 ```bash
 make demo
+```
+
+## v0.2 Runtime Kernel
+
+The v0.2 path runs a compiled scenario plan through Diorama's deterministic runtime kernel and writes a JSONL transcript. It does not publish MQTT, execute Modbus behavior, or evaluate assertions yet.
+
+```bash
+go run ./cmd/diorama run examples/modbus-factory.yaml --clock fast --duration 31s --transcript ./out/modbus-factory.jsonl
+```
+
+The transcript records runtime ticks, gateway online state, scheduled faults, recoveries, and completion:
+
+```bash
+head -20 out/modbus-factory.jsonl
 ```
 
 ## v0.1 Scenario Format

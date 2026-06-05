@@ -1,15 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,9 +115,9 @@ func TestFormatStartupInventoryLine(t *testing.T) {
 
 func TestParseRunConfigAppliesOverrides(t *testing.T) {
 	cfg, err := parseRunConfig([]string{
+		"../../examples/house-and-factory.yaml",
 		"--mqtt", "tcp://broker.example:1883",
 		"--transcript", filepath.Join(t.TempDir(), "demo.jsonl"),
-		"../../examples/house-and-factory.yaml",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +127,56 @@ func TestParseRunConfigAppliesOverrides(t *testing.T) {
 	}
 	if filepath.Base(cfg.Transcript.Path) != "demo.jsonl" {
 		t.Fatalf("transcript path = %q, want override", cfg.Transcript.Path)
+	}
+}
+
+func TestValidateScenarioAcceptsV02Plan(t *testing.T) {
+	if err := validateScenario("../../examples/modbus-factory.yaml"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateScenarioReturnsV02Diagnostics(t *testing.T) {
+	err := validateScenario("../../internal/scenario/testdata/invalid/unknown-device-gateway.yaml")
+	if err == nil {
+		t.Fatal("validateScenario accepted invalid v0.2 scenario")
+	}
+	if !strings.Contains(err.Error(), "devices[0].gateway") || !strings.Contains(err.Error(), `unknown gateway "gw-missing"`) {
+		t.Fatalf("validation error = %q, want field-path diagnostic", err)
+	}
+}
+
+func TestRunV02PlanWritesTranscript(t *testing.T) {
+	transcriptPath := filepath.Join(t.TempDir(), "modbus-factory.jsonl")
+	err := runScenario(context.Background(), []string{
+		"../../examples/modbus-factory.yaml",
+		"--clock", "fast",
+		"--duration", "31s",
+		"--transcript", transcriptPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(transcriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
+	if len(lines) == 0 {
+		t.Fatal("transcript is empty")
+	}
+	var foundFault bool
+	for _, line := range lines {
+		var event map[string]any
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event["type"] == "fault.applied" && event["simTime"] == "30s" {
+			foundFault = true
+		}
+	}
+	if !foundFault {
+		t.Fatalf("transcript did not contain 30s fault event:\n%s", string(b))
 	}
 }
 
