@@ -44,6 +44,10 @@ func TestValidateRejectsUnsupportedProtocol(t *testing.T) {
 	assertDiagnostic(t, "unsupported-protocol.yaml", "devices[0].protocol", CodeUnsupportedProtocol)
 }
 
+func TestValidateRejectsUnknownAssertionTarget(t *testing.T) {
+	assertDiagnostic(t, "unknown-assertion-target.yaml", "assertions[0].expect.target", CodeUnknownReference)
+}
+
 func TestLoadRejectsUnknownFields(t *testing.T) {
 	_, err := Load(filepath.Join("testdata", "invalid", "unknown-field.yaml"))
 	if err == nil {
@@ -81,8 +85,8 @@ func TestCompilePlanModbusFactory(t *testing.T) {
 	if plan.Runtime.Clock.Mode != ClockModeFixedTick || plan.Runtime.Clock.Tick != time.Second {
 		t.Fatalf("clock = %+v, want fixed-tick/1s", plan.Runtime.Clock)
 	}
-	if len(plan.Gateways) != 1 || len(plan.Devices) != 1 || len(plan.Faults) != 2 {
-		t.Fatalf("plan shape gateways=%d devices=%d faults=%d, want 1/1/2", len(plan.Gateways), len(plan.Devices), len(plan.Faults))
+	if len(plan.Gateways) != 1 || len(plan.Devices) != 1 || len(plan.Faults) != 2 || len(plan.Assertions) != 3 {
+		t.Fatalf("plan shape gateways=%d devices=%d faults=%d assertions=%d, want 1/1/2/3", len(plan.Gateways), len(plan.Devices), len(plan.Faults), len(plan.Assertions))
 	}
 	gateway := plan.Gateways[GatewayID("gw-factory")]
 	if gateway.Address != GatewayAddress("0200000140000119") || !gateway.Online {
@@ -104,6 +108,12 @@ func TestCompilePlanModbusFactory(t *testing.T) {
 	}
 	if plan.Faults[1].At != time.Minute || plan.Faults[1].Kind != FaultKindRecover {
 		t.Fatalf("second fault = %+v, want recovery at 60s preserving source order", plan.Faults[1])
+	}
+	if plan.Assertions[0].Name != "gateway-starts-online" || plan.Assertions[0].Expect.Event != "gateway.online" || plan.Assertions[0].Expect.Target != "gw-factory" {
+		t.Fatalf("first assertion = %+v, want gateway-starts-online target gw-factory", plan.Assertions[0])
+	}
+	if plan.Assertions[0].Expect.At == nil || *plan.Assertions[0].Expect.At != 0 {
+		t.Fatalf("first assertion at = %+v, want 0s", plan.Assertions[0].Expect.At)
 	}
 }
 

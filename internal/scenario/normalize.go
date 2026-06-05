@@ -28,9 +28,10 @@ func Normalize(cfg *Config) (*NormalizedScenario, Diagnostics) {
 			Broker:   cfg.MQTT.Broker,
 			ClientID: cfg.MQTT.ClientID,
 		},
-		Gateways: make([]GatewayPlan, 0, len(cfg.Gateways)),
-		Devices:  make([]DevicePlan, 0, len(cfg.Devices)),
-		Faults:   make([]FaultPlan, 0, len(cfg.Faults)),
+		Gateways:   make([]GatewayPlan, 0, len(cfg.Gateways)),
+		Devices:    make([]DevicePlan, 0, len(cfg.Devices)),
+		Faults:     make([]FaultPlan, 0, len(cfg.Faults)),
+		Assertions: make([]AssertionPlan, 0, len(cfg.Assertions)),
 	}
 	for _, gateway := range cfg.Gateways {
 		online := true
@@ -58,6 +59,22 @@ func Normalize(cfg *Config) (*NormalizedScenario, Diagnostics) {
 			Target: TargetID(fault.Target),
 			Kind:   FaultKind(fault.Kind),
 			Reason: fault.Reason,
+		})
+	}
+	for _, assertion := range cfg.Assertions {
+		var at *time.Duration
+		if assertion.Expect.At != "" {
+			parsed, _ := time.ParseDuration(assertion.Expect.At)
+			at = &parsed
+		}
+		normalized.Assertions = append(normalized.Assertions, AssertionPlan{
+			Name: assertion.Name,
+			Expect: AssertionExpectPlan{
+				Event:  assertion.Expect.Event,
+				Source: assertion.Expect.Source,
+				Target: assertion.Expect.Target,
+				At:     at,
+			},
 		})
 	}
 	return normalized, nil

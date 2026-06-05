@@ -23,6 +23,7 @@ func Validate(cfg *Config) Diagnostics {
 	devices, deviceDiagnostics := validateDevices(cfg.Devices, gateways)
 	diagnostics = append(diagnostics, deviceDiagnostics...)
 	diagnostics = append(diagnostics, validateFaults(cfg.Faults, devices)...)
+	diagnostics = append(diagnostics, validateAssertions(cfg.Assertions, gateways, devices)...)
 	return diagnostics
 }
 
@@ -193,6 +194,47 @@ func validateFaults(faults []FaultConfig, devices map[string]struct{}) Diagnosti
 			diagnostics = append(diagnostics, diag(path+".kind", CodeRequiredField, "fault kind is required"))
 		default:
 			diagnostics = append(diagnostics, diag(path+".kind", CodeInvalidValue, fmt.Sprintf("unsupported fault kind %q", fault.Kind)))
+		}
+	}
+	return diagnostics
+}
+
+func validateAssertions(assertions []AssertionConfig, gateways map[string]struct{}, devices map[string]struct{}) Diagnostics {
+	var diagnostics Diagnostics
+	seen := map[string]struct{}{}
+	for i, assertion := range assertions {
+		path := fmt.Sprintf("assertions[%d]", i)
+		if assertion.Name == "" {
+			diagnostics = append(diagnostics, diag(path+".name", CodeRequiredField, "assertion name is required"))
+		} else if _, ok := seen[assertion.Name]; ok {
+			diagnostics = append(diagnostics, diag(path+".name", CodeDuplicateID, fmt.Sprintf("duplicate assertion name %q", assertion.Name)))
+		} else {
+			seen[assertion.Name] = struct{}{}
+		}
+		expectPath := path + ".expect"
+		switch assertion.Expect.Event {
+		case "gateway.online":
+			if assertion.Expect.Target == "" {
+				diagnostics = append(diagnostics, diag(expectPath+".target", CodeRequiredField, "gateway.online assertion target is required"))
+			} else if _, ok := gateways[assertion.Expect.Target]; !ok {
+				diagnostics = append(diagnostics, diag(expectPath+".target", CodeUnknownReference, fmt.Sprintf("unknown gateway %q", assertion.Expect.Target)))
+			}
+		case "fault.applied", "fault.recovered":
+			if assertion.Expect.Target == "" {
+				diagnostics = append(diagnostics, diag(expectPath+".target", CodeRequiredField, fmt.Sprintf("%s assertion target is required", assertion.Expect.Event)))
+			} else if _, ok := devices[assertion.Expect.Target]; !ok {
+				diagnostics = append(diagnostics, diag(expectPath+".target", CodeUnknownReference, fmt.Sprintf("unknown device %q", assertion.Expect.Target)))
+			}
+		case "runtime.completed", "runtime.tick":
+		case "":
+			diagnostics = append(diagnostics, diag(expectPath+".event", CodeRequiredField, "assertion event is required"))
+		default:
+			diagnostics = append(diagnostics, diag(expectPath+".event", CodeInvalidValue, fmt.Sprintf("unsupported assertion event %q", assertion.Expect.Event)))
+		}
+		if assertion.Expect.At != "" {
+			if _, err := time.ParseDuration(assertion.Expect.At); err != nil {
+				diagnostics = append(diagnostics, diag(expectPath+".at", CodeInvalidDuration, fmt.Sprintf("invalid duration %q", assertion.Expect.At)))
+			}
 		}
 	}
 	return diagnostics
