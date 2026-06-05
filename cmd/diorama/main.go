@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,8 +16,12 @@ import (
 	"diorama/internal/config"
 	"diorama/internal/controlapi"
 	"diorama/internal/runtime"
+	"diorama/internal/scenario"
+	"diorama/internal/simruntime"
+	"diorama/internal/transcript"
 	transportmqtt "diorama/internal/transport/mqtt"
 	"diorama/internal/v01"
+	"gopkg.in/yaml.v3"
 )
 
 func main() {
@@ -96,18 +100,14 @@ func runCommand(args []string) {
 		if len(args) != 2 {
 			usageAndExit()
 		}
-		if _, err := loadV01Config(args[1], runOverrides{}); err != nil {
+		if err := validateScenario(args[1]); err != nil {
 			log.Fatal(err)
 		}
 		fmt.Printf("%s is valid\n", args[1])
 	case "run":
-		cfg, err := parseRunConfig(args[1:])
-		if err != nil {
-			log.Fatal(err)
-		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		if err := v01.NewRunner(cfg, v01.RunOptions{}).Run(ctx); err != nil {
+		if err := runScenario(ctx, args[1:]); err != nil {
 			log.Fatal(err)
 		}
 	default:
@@ -118,21 +118,175 @@ func runCommand(args []string) {
 type runOverrides struct {
 	mqttBroker     string
 	transcriptPath string
+	clockMode      string
+	duration       string
 }
 
 func parseRunConfig(args []string) (v01.Config, error) {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	overrides := runOverrides{}
-	fs.StringVar(&overrides.mqttBroker, "mqtt", "", "override mqtt.broker")
-	fs.StringVar(&overrides.transcriptPath, "transcript", "", "override transcript.path")
-	if err := fs.Parse(args); err != nil {
+	overrides, path, err := parseRunArgs(args)
+	if err != nil {
 		return v01.Config{}, err
 	}
-	if fs.NArg() != 1 {
-		return v01.Config{}, fmt.Errorf("run requires exactly one config file")
+	return loadV01Config(path, overrides)
+}
+
+func parseRunArgs(args []string) (runOverrides, string, error) {
+	overrides := runOverrides{}
+	var configPath string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "" {
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") {
+			if configPath != "" {
+				return runOverrides{}, "", fmt.Errorf("run requires exactly one config file")
+			}
+			configPath = arg
+			continue
+		}
+		name, value, hasValue := strings.Cut(arg, "=")
+		if !hasValue {
+			i++
+			if i >= len(args) {
+				return runOverrides{}, "", fmt.Errorf("%s requires a value", name)
+			}
+			value = args[i]
+		}
+		switch name {
+		case "--mqtt":
+			overrides.mqttBroker = value
+		case "--transcript":
+			overrides.transcriptPath = value
+		case "--clock":
+			overrides.clockMode = value
+		case "--duration":
+			overrides.duration = value
+		default:
+			return runOverrides{}, "", fmt.Errorf("unknown run flag %s", name)
+		}
 	}
-	return loadV01Config(fs.Arg(0), overrides)
+	if configPath == "" {
+		return runOverrides{}, "", fmt.Errorf("run requires exactly one config file")
+	}
+	return overrides, configPath, nil
+}
+
+func runScenario(ctx context.Context, args []string) error {
+	overrides, path, err := parseRunArgs(args)
+	if err != nil {
+		return err
+	}
+	version, err := loadScenarioVersion(path)
+	if err != nil {
+		return err
+	}
+	switch version {
+	case v01.Version:
+		cfg, err := loadV01Config(path, overrides)
+		if err != nil {
+			return err
+		}
+		return v01.NewRunner(cfg, v01.RunOptions{}).Run(ctx)
+	case scenario.VersionV02:
+		return runV02Plan(ctx, path, overrides)
+	default:
+		return fmt.Errorf("unsupported scenario version %q", version)
+	}
+}
+
+func validateScenario(path string) error {
+	version, err := loadScenarioVersion(path)
+	if err != nil {
+		return err
+	}
+	switch version {
+	case v01.Version:
+		_, err := loadV01Config(path, runOverrides{})
+		return err
+	case scenario.VersionV02:
+		_, diagnostics := scenario.LoadPlan(path)
+		if diagnostics.HasErrors() {
+			return diagnostics
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported scenario version %q", version)
+	}
+}
+
+func runV02Plan(ctx context.Context, path string, overrides runOverrides) error {
+	plan, diagnostics := scenario.LoadPlan(path)
+	if diagnostics.HasErrors() {
+		return diagnostics
+	}
+	if overrides.clockMode != "" {
+		mode := scenario.ClockMode(overrides.clockMode)
+		switch mode {
+		case scenario.ClockModeFixedTick, scenario.ClockModeFast, scenario.ClockModeRealTime:
+			plan.Runtime.Clock.Mode = mode
+		default:
+			return fmt.Errorf("unsupported clock mode %q", overrides.clockMode)
+		}
+	}
+	if overrides.duration != "" {
+		duration, err := time.ParseDuration(overrides.duration)
+		if err != nil {
+			return fmt.Errorf("invalid duration %q: %w", overrides.duration, err)
+		}
+		plan.Runtime.Duration = duration
+	}
+	transcriptPath := overrides.transcriptPath
+	if transcriptPath == "" {
+		transcriptPath = defaultTranscriptPath(path)
+	}
+	writer, closeWriter, err := transcriptWriter(transcriptPath)
+	if err != nil {
+		return err
+	}
+	defer closeWriter()
+	return (&simruntime.Runtime{Plan: plan, Transcript: writer}).Run(ctx)
+}
+
+func loadScenarioVersion(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var header struct {
+		Version string `yaml:"version"`
+	}
+	if err := yaml.NewDecoder(f).Decode(&header); err != nil {
+		return "", err
+	}
+	if header.Version == "" {
+		return "", fmt.Errorf("scenario version is required")
+	}
+	return header.Version, nil
+}
+
+func defaultTranscriptPath(configPath string) string {
+	base := strings.TrimSuffix(filepath.Base(configPath), filepath.Ext(configPath))
+	return filepath.Join("out", base+".transcript.jsonl")
+}
+
+func transcriptWriter(path string) (transcript.Writer, func(), error) {
+	if path == "-" {
+		return transcript.NewJSONLWriter(os.Stdout), func() {}, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, nil, err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return transcript.NewJSONLWriter(f), func() {
+		if err := f.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "transcript close error: %v\n", err)
+		}
+	}, nil
 }
 
 func loadV01Config(path string, overrides runOverrides) (v01.Config, error) {
@@ -153,7 +307,7 @@ func loadV01Config(path string, overrides runOverrides) (v01.Config, error) {
 }
 
 func usageAndExit() {
-	fmt.Fprintln(os.Stderr, "usage: diorama run [--mqtt tcp://host:1883] [--transcript out.jsonl] <config.yaml> | diorama validate <config.yaml>")
+	fmt.Fprintln(os.Stderr, "usage: diorama run [--mqtt tcp://host:1883] [--clock fast] [--duration 30s] [--transcript out.jsonl] <config.yaml> | diorama validate <config.yaml>")
 	os.Exit(2)
 }
 
