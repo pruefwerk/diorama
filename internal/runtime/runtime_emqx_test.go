@@ -538,7 +538,7 @@ func emqxContainerRequest(image string, options emqxOptions) testcontainers.Cont
 			"EMQX_AUTHENTICATION__1__BOOTSTRAP_TYPE":                         "plain",
 		}
 		files = append(files, testcontainers.ContainerFile{
-			Reader:            strings.NewReader(fmt.Sprintf("user_id,password,is_superuser\n%s,%s,false\n", options.Auth.Username, options.Auth.Password)),
+			Reader:            strings.NewReader(fmt.Sprintf("user_id,password,is_superuser\n%s,%s,true\n", options.Auth.Username, options.Auth.Password)),
 			ContainerFilePath: "/opt/emqx/etc/auth-built-in-db-bootstrap.csv",
 			FileMode:          0o644,
 		})
