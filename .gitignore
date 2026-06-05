@@ -3,6 +3,7 @@
 dist/
 bin/
 specs/
+out/
 *.test
 coverage.out
 kubeconfig

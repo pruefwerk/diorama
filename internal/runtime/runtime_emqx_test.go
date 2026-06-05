@@ -482,16 +482,15 @@ func startEMQX(t *testing.T, ctx context.Context, options emqxOptions) (brokerUR
 	} else {
 		brokerURL = fmt.Sprintf("tcp://%s:%s", host, port.Port())
 	}
+	readyOptions := transportmqtt.PahoClientOptions{}
 	if options.Auth != nil {
-		mqttOptions := transportmqtt.PahoClientOptions{
-			Username: options.Auth.Username,
-			Password: options.Auth.Password,
-		}
-		if options.TLS != nil {
-			mqttOptions.TLSConfig = mqttOptionsWithTestCA(t, options.TLS).TLSConfig
-		}
-		waitForMQTTConnect(t, ctx, brokerURL, "diorama-e2e-auth-ready", mqttOptions)
+		readyOptions.Username = options.Auth.Username
+		readyOptions.Password = options.Auth.Password
 	}
+	if options.TLS != nil {
+		readyOptions.TLSConfig = mqttOptionsWithTestCA(t, options.TLS).TLSConfig
+	}
+	waitForMQTTConnect(t, ctx, brokerURL, "diorama-e2e-ready", readyOptions)
 	return brokerURL
 }
 
@@ -516,7 +515,7 @@ func waitForMQTTConnect(t *testing.T, ctx context.Context, brokerURL string, cli
 		select {
 		case <-ticker.C:
 		case <-deadline.Done():
-			t.Fatalf("authenticated MQTT client could not connect to EMQX: %v", err)
+			t.Fatalf("MQTT client could not connect to EMQX: %v", err)
 		}
 	}
 }

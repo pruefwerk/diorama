@@ -6,6 +6,119 @@ Diorama creates programmable miniature worlds for testing gateway and device beh
 
 Use it when you need repeatable connected-device scenarios that are easy to observe, distort, reset, and run in CI.
 
+## Quickstart
+
+Start an MQTT broker:
+
+```bash
+docker compose -f deployments/docker-compose/v01.yaml up -d
+```
+
+Run the public v0.1 scenario:
+
+```bash
+go run ./cmd/diorama run examples/house-and-factory.yaml
+```
+
+Override local demo endpoints without editing YAML:
+
+```bash
+go run ./cmd/diorama run --mqtt tcp://localhost:1883 --transcript ./out/demo.jsonl examples/house-and-factory.yaml
+```
+
+Diorama starts a miniature world with one gateway, one heat meter, one sensor, and one faulting industrial device. It publishes telemetry over MQTT, handles a command request, injects a warning state, recovers, and writes a transcript of the staged behavior.
+
+Expected summary:
+
+```text
+Diorama staged "house-and-factory"
+telemetry published: 213
+command responses: 1
+faults applied: 1
+recoveries: 1
+transcript: ./out/house-and-factory.transcript.jsonl
+```
+
+```bash
+head -20 out/house-and-factory.transcript.jsonl
+```
+
+Validate a scenario without running it:
+
+```bash
+go run ./cmd/diorama validate examples/house-and-factory.yaml
+```
+
+Check the demo contract without a live broker:
+
+```bash
+make demo
+```
+
+## v0.1 Scenario Format
+
+The public proof path uses one YAML file with `version: diorama.v0.1`. The canonical example is [examples/house-and-factory.yaml](examples/house-and-factory.yaml).
+
+| Section | Purpose |
+| --- | --- |
+| `simulation` | Names the miniature world and sets deterministic `duration` and `tick` values. |
+| `mqtt` | Sets the broker URL and client ID used by the run. |
+| `gateways` | Defines virtual gateway IDs, public gateway addresses, and initial online state. |
+| `devices` | Attaches stateful devices to gateways and defines protocol, metrics, and simple value behavior. |
+| `commands` | Scripts one command/request interaction during the run. |
+| `faults` | Applies warning and recovery transitions at deterministic simulation times. |
+| `transcript` | Sets the JSONL transcript output path. |
+
+The example stages one gateway, two wMBus-like devices, one Modbus-like industrial device, a scripted device-list command, a warning fault at `30s`, and recovery at `60s`.
+
+## MQTT Topics
+
+Diorama publishes telemetry to protocol-specific gateway topics:
+
+```text
+gateway/{gatewayAddress}/{protocol}
+```
+
+For v0.1 command proof, Diorama subscribes to request topics and publishes a response:
+
+```text
+gateway/{gatewayAddress}/ssapi/{protocol}/request/{customName}
+gateway/{gatewayAddress}/ssapi/{protocol}/response/{customName}
+```
+
+The current command response is intentionally narrow: it proves that a staged gateway can receive a request and produce a deterministic response for visible devices.
+
+## Transcript
+
+Diorama writes newline-delimited JSON so each staged event can be inspected, diffed, or asserted in CI. The v0.1 transcript uses a small event vocabulary:
+
+```text
+gateway.online
+telemetry.published
+command.responded
+fault.applied
+fault.recovered
+```
+
+Example:
+
+```json
+{"time":"30s","type":"fault.applied","target":"factory-meter-1","kind":"warning","reason":"simulated-device-timeout"}
+```
+
+Common transcript fields:
+
+| Field | Meaning |
+| --- | --- |
+| `time` | Deterministic simulation offset such as `10s` or `1m0s`. |
+| `type` | Event type from the v0.1 vocabulary. |
+| `gateway`, `address` | Gateway ID and public gateway address when relevant. |
+| `device`, `protocol`, `metric`, `unit`, `value` | Telemetry context for published device values. |
+| `target`, `kind`, `reason` | Fault and recovery context. |
+| `topic`, `customName`, `payload` | MQTT command/response context. |
+
+When a run completes, Diorama prints summary counts for telemetry, command responses, faults, recoveries, and the transcript path.
+
 License: Internal Business Source Available License 1.0
 (`LicenseRef-IBSA-Diorama-1.0`). This is not an open source license. Free
 internal business use is permitted under the license terms. Commercial

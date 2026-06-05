@@ -109,6 +109,32 @@ func TestFormatStartupInventoryLine(t *testing.T) {
 	}
 }
 
+func TestParseRunConfigAppliesOverrides(t *testing.T) {
+	cfg, err := parseRunConfig([]string{
+		"--mqtt", "tcp://broker.example:1883",
+		"--transcript", filepath.Join(t.TempDir(), "demo.jsonl"),
+		"../../examples/house-and-factory.yaml",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MQTT.Broker != "tcp://broker.example:1883" {
+		t.Fatalf("mqtt broker = %q, want override", cfg.MQTT.Broker)
+	}
+	if filepath.Base(cfg.Transcript.Path) != "demo.jsonl" {
+		t.Fatalf("transcript path = %q, want override", cfg.Transcript.Path)
+	}
+}
+
+func TestParseRunConfigRequiresOneConfigPath(t *testing.T) {
+	if _, err := parseRunConfig([]string{"--mqtt", "tcp://broker.example:1883"}); err == nil {
+		t.Fatal("parseRunConfig without config path succeeded")
+	}
+	if _, err := parseRunConfig([]string{"../../examples/house-and-factory.yaml", "../../examples/house-and-factory.yaml"}); err == nil {
+		t.Fatal("parseRunConfig with two config paths succeeded")
+	}
+}
+
 func testCAPEM(t *testing.T) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
