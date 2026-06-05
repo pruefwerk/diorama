@@ -1,0 +1,10 @@
+.direnv/
+.cache/
+dist/
+bin/
+specs/
+*.test
+coverage.out
+kubeconfig
+*.kubeconfig
+deployments/helm/tests/kuttl/kubeconfig

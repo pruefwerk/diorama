@@ -1,0 +1,62 @@
+services:
+  emqx:
+    image: ${DIORAMA_EMQX_IMAGE:-emqx:5.8.8}
+    container_name: diorama-emqx
+    restart: unless-stopped
+    ports:
+      - "${DIORAMA_MQTT_PORT:-1883}:1883"
+      - "${DIORAMA_EMQX_DASHBOARD_PORT:-18083}:18083"
+    environment:
+      EMQX_LISTENERS__TCP__DEFAULT__ENABLE_AUTHN: "false"
+    healthcheck:
+      test: ["CMD", "/opt/emqx/bin/emqx", "ctl", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  diorama:
+    build:
+      context: ../..
+      dockerfile: deployments/docker-compose/Dockerfile
+    image: ${DIORAMA_IMAGE:-diorama:local}
+    container_name: diorama
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    depends_on:
+      emqx:
+        condition: service_healthy
+    environment:
+      DIORAMA_CONFIG_DIR: /config
+      DIORAMA_CONTROL_ADDR: :8080
+      DIORAMA_CONTROL_BEARER_TOKEN: ${DIORAMA_CONTROL_BEARER_TOKEN:-}
+      DIORAMA_MQTT_BROKER_URL: ${DIORAMA_MQTT_BROKER_URL:-tcp://emqx:1883}
+      DIORAMA_MQTT_USERNAME: ${DIORAMA_MQTT_USERNAME:-}
+      DIORAMA_MQTT_PASSWORD: ${DIORAMA_MQTT_PASSWORD:-}
+      DIORAMA_MQTT_TLS_ENABLED: ${DIORAMA_MQTT_TLS_ENABLED:-}
+      DIORAMA_MQTT_TLS_CA_FILE: ${DIORAMA_MQTT_TLS_CA_FILE:-}
+      DIORAMA_MQTT_TLS_CERT_FILE: ${DIORAMA_MQTT_TLS_CERT_FILE:-}
+      DIORAMA_MQTT_TLS_KEY_FILE: ${DIORAMA_MQTT_TLS_KEY_FILE:-}
+      DIORAMA_MQTT_TLS_SERVER_NAME: ${DIORAMA_MQTT_TLS_SERVER_NAME:-}
+      DIORAMA_MQTT_TLS_INSECURE_SKIP_VERIFY: ${DIORAMA_MQTT_TLS_INSECURE_SKIP_VERIFY:-}
+      DIORAMA_SQLITE_PATH: ${DIORAMA_SQLITE_PATH:-/var/lib/diorama/state.db}
+    ports:
+      - "${DIORAMA_CONTROL_PORT:-8080}:8080"
+    volumes:
+      - ./config:/config:ro
+      - diorama-state:/var/lib/diorama
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+volumes:
+  diorama-state:

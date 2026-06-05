@@ -1,0 +1,207 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "diorama.fullname" . }}
+  labels:
+    {{- include "diorama.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "diorama.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "diorama.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "diorama.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountToken }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- if .Values.priorityClassName }}
+      priorityClassName: {{ .Values.priorityClassName | quote }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.emqx.enabled }}
+      initContainers:
+        - name: wait-for-emqx
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              until wget -q -O- "http://{{ include "diorama.fullname" . }}-emqx:{{ .Values.emqx.service.dashboardPort }}/status" >/dev/null; do
+                sleep 1
+              done
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: diorama
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: DIORAMA_CONFIG_DIR
+              value: /config
+            - name: DIORAMA_CONTROL_ADDR
+              value: {{ .Values.controlApi.address | quote }}
+            {{- if .Values.controlApi.bearerTokenSecretName }}
+            - name: DIORAMA_CONTROL_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controlApi.bearerTokenSecretName | quote }}
+                  key: {{ .Values.controlApi.bearerTokenSecretKey | quote }}
+            {{- else if .Values.controlApi.bearerToken }}
+            - name: DIORAMA_CONTROL_BEARER_TOKEN
+              value: {{ .Values.controlApi.bearerToken | quote }}
+            {{- end }}
+            - name: DIORAMA_MQTT_BROKER_URL
+              value: {{ include "diorama.mqttBrokerURL" . | quote }}
+            {{- if .Values.mqtt.existingSecretName }}
+            - name: DIORAMA_MQTT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mqtt.existingSecretName | quote }}
+                  key: {{ .Values.mqtt.usernameSecretKey | quote }}
+            - name: DIORAMA_MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mqtt.existingSecretName | quote }}
+                  key: {{ .Values.mqtt.passwordSecretKey | quote }}
+            {{- else }}
+            {{- if .Values.mqtt.username }}
+            - name: DIORAMA_MQTT_USERNAME
+              value: {{ .Values.mqtt.username | quote }}
+            {{- end }}
+            {{- if .Values.mqtt.password }}
+            - name: DIORAMA_MQTT_PASSWORD
+              value: {{ .Values.mqtt.password | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.mqtt.tls.enabled }}
+            - name: DIORAMA_MQTT_TLS_ENABLED
+              value: "true"
+            {{- end }}
+            {{- if .Values.mqtt.tls.serverName }}
+            - name: DIORAMA_MQTT_TLS_SERVER_NAME
+              value: {{ .Values.mqtt.tls.serverName | quote }}
+            {{- end }}
+            {{- if .Values.mqtt.tls.insecureSkipVerify }}
+            - name: DIORAMA_MQTT_TLS_INSECURE_SKIP_VERIFY
+              value: "true"
+            {{- end }}
+            {{- if .Values.mqtt.tls.existingSecretName }}
+            {{- if ne (empty .Values.mqtt.tls.certSecretKey) (empty .Values.mqtt.tls.keySecretKey) }}
+            {{- fail "mqtt.tls.certSecretKey and mqtt.tls.keySecretKey must be set together" }}
+            {{- end }}
+            {{- if .Values.mqtt.tls.caSecretKey }}
+            - name: DIORAMA_MQTT_TLS_CA_FILE
+              value: "/var/run/diorama/mqtt-tls/{{ .Values.mqtt.tls.caSecretKey }}"
+            {{- end }}
+            {{- if .Values.mqtt.tls.certSecretKey }}
+            - name: DIORAMA_MQTT_TLS_CERT_FILE
+              value: "/var/run/diorama/mqtt-tls/{{ .Values.mqtt.tls.certSecretKey }}"
+            {{- end }}
+            {{- if .Values.mqtt.tls.keySecretKey }}
+            - name: DIORAMA_MQTT_TLS_KEY_FILE
+              value: "/var/run/diorama/mqtt-tls/{{ .Values.mqtt.tls.keySecretKey }}"
+            {{- end }}
+            {{- else }}
+            {{- if ne (empty .Values.mqtt.tls.certFile) (empty .Values.mqtt.tls.keyFile) }}
+            {{- fail "mqtt.tls.certFile and mqtt.tls.keyFile must be set together" }}
+            {{- end }}
+            {{- if .Values.mqtt.tls.caFile }}
+            - name: DIORAMA_MQTT_TLS_CA_FILE
+              value: {{ .Values.mqtt.tls.caFile | quote }}
+            {{- end }}
+            {{- if .Values.mqtt.tls.certFile }}
+            - name: DIORAMA_MQTT_TLS_CERT_FILE
+              value: {{ .Values.mqtt.tls.certFile | quote }}
+            {{- end }}
+            {{- if .Values.mqtt.tls.keyFile }}
+            - name: DIORAMA_MQTT_TLS_KEY_FILE
+              value: {{ .Values.mqtt.tls.keyFile | quote }}
+            {{- end }}
+            {{- end }}
+            - name: DIORAMA_SQLITE_PATH
+              value: {{ .Values.sqlite.path | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/diorama
+            {{- if .Values.mqtt.tls.existingSecretName }}
+            - name: mqtt-tls
+              mountPath: /var/run/diorama/mqtt-tls
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "diorama.fullname" . }}-config
+        - name: state
+          {{ if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "diorama.fullname" . }}-state
+          {{ else }}
+          emptyDir: {}
+          {{ end }}
+        {{- if .Values.mqtt.tls.existingSecretName }}
+        - name: mqtt-tls
+          secret:
+            secretName: {{ .Values.mqtt.tls.existingSecretName | quote }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

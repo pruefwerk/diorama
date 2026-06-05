@@ -1,0 +1,200 @@
+replicaCount: 1
+
+image:
+  repository: diorama
+  tag: local
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automountToken: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+priorityClassName: ""
+terminationGracePeriodSeconds: 30
+topologySpreadConstraints: []
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 8080
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+probes:
+  liveness:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6
+  readiness:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6
+
+controlApi:
+  address: ":8080"
+  bearerToken: ""
+  bearerTokenSecretName: ""
+  bearerTokenSecretKey: token
+
+mqtt:
+  brokerUrl: tcp://emqx:1883
+  username: ""
+  password: ""
+  existingSecretName: ""
+  usernameSecretKey: username
+  passwordSecretKey: password
+  tls:
+    enabled: false
+    caFile: ""
+    certFile: ""
+    keyFile: ""
+    serverName: ""
+    insecureSkipVerify: false
+    existingSecretName: ""
+    caSecretKey: ca.crt
+    certSecretKey: ""
+    keySecretKey: ""
+
+sqlite:
+  path: /var/lib/diorama/state.db
+
+emqx:
+  enabled: false
+  image:
+    repository: emqx
+    tag: 5.8.8
+    pullPolicy: IfNotPresent
+  env:
+    EMQX_LISTENERS__TCP__DEFAULT__ENABLE_AUTHN: "false"
+  service:
+    type: ClusterIP
+    mqttPort: 1883
+    dashboardPort: 18083
+
+persistence:
+  enabled: false
+  size: 1Gi
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+
+resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+config:
+  mvp.yaml: |
+    version: gateway-sim.v0.7
+
+    simulation:
+      seed: 42
+      timeMode: realtime
+
+    mqtt:
+      brokerUrl: tcp://emqx:1883
+      clientIdPrefix: diorama
+      sessionMode: perGatewayClient
+
+    runtime:
+      sqlite:
+        enabled: true
+        path: /var/lib/diorama/state.db
+      mailbox:
+        gatewayCapacity: 1024
+        tellTimeout: 5s
+        overflowPolicy: traceAndDrop
+      lifecycle:
+        rebootDisconnectDelay: 1s
+        rebootDuration: 10s
+      control:
+        allowOfflineReboot: false
+
+    templates:
+      deviceListResponse:
+        encoding: json
+        content: |
+          {"operation":"list","resource":"devices","status":"ok","items":[{{- range $i, $d := .Devices -}}{{- if $i }},{{ end -}}{"manufacturer":{{ json $d.Manufacturer }},"serialNumber":{{ json $d.SerialNumber }},"deviceType":{{ json $d.DeviceType }},"version":{{ $d.Version }}}{{- end -}}]}
+
+    gateways:
+      - id: "gw-alpha-001"
+        profile: virtual-gateway@mvp
+        lifecycle:
+          initialState: online
+        topics:
+          modern: true
+          legacy: false
+
+    devices:
+      - id: meter-alpha-001
+        protocol: meter-radio
+        link:
+          duplex: half
+          turnaroundTime: 50ms
+          busyBehavior: traceAndDrop
+        identity:
+          manufacturer: SIM
+          serialNumber: "10000001"
+          deviceType: ReadingDevice
+          version: 22
+        behavior:
+          mode: raw-replay
+          rawReplay:
+            emissions:
+              - id: readings
+                trigger:
+                  interval: 60s
+                output:
+                  gatewayTopicRef: meterReadingEvent
+                  qos: 0
+                  retain: false
+                stream:
+                  encoding: hex
+                  mode: loop
+                  content: |
+                    0102030405060708090a0b0c0d0e0f10
+                    1112131415161718191a1b1c1d1e1f20
+
+    bindings:
+      - id: binding-001
+        gateway: "gw-alpha-001"
+        device: meter-alpha-001
+        protocol: meter-radio
+        active: true
+        visibleIn:
+          - device-list
+          - backup/devices
+
+    faultProfiles:
+      - id: none
+        enabled: false
+
+    scenarios:
+      - id: mvp
+        gateways:
+          - "gw-alpha-001"

@@ -1,0 +1,3 @@
+# direction topic qos retain payloadEncoding payload
+IN  gateway/gw-alpha-001/requests/devices/1234 0 false json {"operation":"list","resource":"devices"}
+OUT gateway/gw-alpha-001/responses/devices/1234 0 false json {"operation":"list","resource":"devices","status":"ok","items":[{"manufacturer":"SIM","serialNumber":"10000001","deviceType":"ReadingDevice","version":22}]}

@@ -1,0 +1,21 @@
+Diorama has been installed.
+
+Control API service:
+  {{ include "diorama.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+Port-forward locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "diorama.fullname" . }} 8080:{{ .Values.service.port }}
+
+Health checks:
+  curl http://localhost:8080/healthz
+  curl http://localhost:8080/readyz
+
+MQTT broker URL configured for the simulator:
+  {{ include "diorama.mqttBrokerURL" . }}
+
+{{- if .Values.emqx.enabled }}
+
+Bundled EMQX is enabled.
+EMQX service:
+  {{ include "diorama.fullname" . }}-emqx.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.emqx.service.mqttPort }}
+{{- end }}

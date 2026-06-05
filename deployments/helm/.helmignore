@@ -1,0 +1,8 @@
+.DS_Store
+.git/
+.gitignore
+.kuttl-test.yaml
+*.kubeconfig
+kubeconfig
+tests/kuttl/kubeconfig
+tests/kuttl/.kuttl-test.yaml
