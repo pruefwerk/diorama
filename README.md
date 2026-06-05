@@ -6,6 +6,58 @@ Diorama creates programmable miniature worlds for testing gateway and device beh
 
 Use it when you need repeatable connected-device scenarios that are easy to observe, distort, reset, and run in CI.
 
+## Quickstart
+
+Start an MQTT broker:
+
+```bash
+docker compose -f deployments/docker-compose/v01.yaml up -d
+```
+
+Run the public v0.1 scenario:
+
+```bash
+go run ./cmd/diorama run examples/house-and-factory.yaml
+```
+
+Diorama starts a miniature world with one gateway, one heat meter, one sensor, and one faulting industrial device. It publishes telemetry over MQTT, handles a command request, injects a warning state, recovers, and writes a transcript of the staged behavior.
+
+```bash
+head -20 out/house-and-factory.transcript.jsonl
+```
+
+Validate a scenario without running it:
+
+```bash
+go run ./cmd/diorama validate examples/house-and-factory.yaml
+```
+
+Check the demo contract without a live broker:
+
+```bash
+make demo
+```
+
+## Transcript
+
+Diorama writes newline-delimited JSON so each staged event can be inspected, diffed, or asserted in CI. The v0.1 transcript uses a small event vocabulary:
+
+```text
+gateway.online
+telemetry.published
+command.responded
+fault.applied
+fault.recovered
+```
+
+Example:
+
+```json
+{"time":"30s","type":"fault.applied","target":"factory-meter-1","kind":"warning","reason":"simulated-device-timeout"}
+```
+
+When a run completes, Diorama prints summary counts for telemetry, command responses, faults, recoveries, and the transcript path.
+
 License: Internal Business Source Available License 1.0
 (`LicenseRef-IBSA-Diorama-1.0`). This is not an open source license. Free
 internal business use is permitted under the license terms. Commercial

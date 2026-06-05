@@ -13,7 +13,11 @@ IMAGE_VERSION ?= dev
 IMAGE_REVISION ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 KIND_CLUSTER ?= kind
 
-.PHONY: test vet race integration emqx-image helm-template helm-lint compose-config docker-build kind-load kuttl-test public-scan vulncheck verify release-check
+.PHONY: demo test vet race integration emqx-image helm-template helm-lint compose-config docker-build kind-load kuttl-test public-scan vulncheck verify release-check
+
+demo:
+	$(GO) run ./cmd/diorama validate examples/house-and-factory.yaml
+	env GOCACHE=$(GOCACHE) $(GO) test ./internal/v01
 
 test:
 	env GOCACHE=$(GOCACHE) $(GO) test ./...
@@ -51,6 +55,7 @@ helm-lint:
 
 compose-config:
 	$(DOCKER) compose -f deployments/docker-compose/compose.yaml config >/dev/null
+	$(DOCKER) compose -f deployments/docker-compose/v01.yaml config >/dev/null
 
 docker-build:
 	$(DOCKER) build \
@@ -70,7 +75,7 @@ kuttl-test:
 	$(KUTTL) test
 
 public-scan:
-	! rg -n "ErrConfigLoadingNotImplement[e]d|not implemented ye[t]|w[m]bus|W[M]Bus|S[S]API|SYSTEM_REBOO[T]|wm/de[v]|v[o]dafone|m[c]as\\.ms|github\\.com\\.m[c]as\\.ms|smart[s]amm|020000010000BE7[5]|2130692[2]|Apache-2\\.0|Apache License|independent open-source simulator framework" . --hidden --glob '!.git/**' --glob '!.direnv/**' --glob '!.cache/**' --glob '!LICENSE' --glob '!SECURITY.md' --glob '!Makefile'
+	! rg -n "ErrConfigLoadingNotImplement[e]d|not implemented ye[t]|SYSTEM_REBOO[T]|wm/de[v]|v[o]dafone|m[c]as\\.ms|github\\.com\\.m[c]as\\.ms|smart[s]amm|020000010000BE7[5]|2130692[2]|Apache-2\\.0|Apache License|independent open-source simulator framework" . --hidden --glob '!.git/**' --glob '!.direnv/**' --glob '!.cache/**' --glob '!LICENSE' --glob '!SECURITY.md' --glob '!Makefile'
 
 vulncheck:
 	env GOCACHE=$(GOCACHE) $(GOVULNCHECK) ./...

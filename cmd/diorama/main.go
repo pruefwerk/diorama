@@ -16,9 +16,14 @@ import (
 	"diorama/internal/controlapi"
 	"diorama/internal/runtime"
 	transportmqtt "diorama/internal/transport/mqtt"
+	"diorama/internal/v01"
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		runCommand(os.Args[1:])
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -79,6 +84,36 @@ func main() {
 	logStartupInventory(app)
 	log.Printf("diorama started with %d gateway(s), %d device(s)", len(app.Config().Gateways), len(app.Config().Devices))
 	app.Wait()
+}
+
+func runCommand(args []string) {
+	if len(args) != 2 {
+		usageAndExit()
+	}
+	switch args[0] {
+	case "validate":
+		if _, err := v01.LoadFile(args[1]); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%s is valid\n", args[1])
+	case "run":
+		cfg, err := v01.LoadFile(args[1])
+		if err != nil {
+			log.Fatal(err)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := v01.NewRunner(cfg, v01.RunOptions{}).Run(ctx); err != nil {
+			log.Fatal(err)
+		}
+	default:
+		usageAndExit()
+	}
+}
+
+func usageAndExit() {
+	fmt.Fprintln(os.Stderr, "usage: diorama run <config.yaml> | diorama validate <config.yaml>")
+	os.Exit(2)
 }
 
 func controlAPIOptionsFromEnv() []controlapi.Option {
