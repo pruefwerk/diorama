@@ -1,0 +1,25 @@
+version: diorama.v0.2
+
+runtime:
+  duration: 2m
+  clock:
+    mode: fixed-tick
+    tick: 1s
+
+mqtt:
+  enabled: false
+
+gateways:
+  - id: gw-factory
+    address: "0200000140000119"
+
+devices:
+  - id: factory-controller
+    gateway: gw-missing
+    protocol: modbus
+    modbus:
+      unitId: 1
+      holdingRegisters:
+        "301":
+          type: float64
+          value: 77.7
