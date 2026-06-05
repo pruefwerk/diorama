@@ -20,7 +20,24 @@ Run the public v0.1 scenario:
 go run ./cmd/diorama run examples/house-and-factory.yaml
 ```
 
+Override local demo endpoints without editing YAML:
+
+```bash
+go run ./cmd/diorama run --mqtt tcp://localhost:1883 --transcript ./out/demo.jsonl examples/house-and-factory.yaml
+```
+
 Diorama starts a miniature world with one gateway, one heat meter, one sensor, and one faulting industrial device. It publishes telemetry over MQTT, handles a command request, injects a warning state, recovers, and writes a transcript of the staged behavior.
+
+Expected summary:
+
+```text
+Diorama staged "house-and-factory"
+telemetry published: 213
+command responses: 1
+faults applied: 1
+recoveries: 1
+transcript: ./out/house-and-factory.transcript.jsonl
+```
 
 ```bash
 head -20 out/house-and-factory.transcript.jsonl

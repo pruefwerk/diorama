@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -87,17 +88,20 @@ func main() {
 }
 
 func runCommand(args []string) {
-	if len(args) != 2 {
+	if len(args) < 2 {
 		usageAndExit()
 	}
 	switch args[0] {
 	case "validate":
-		if _, err := v01.LoadFile(args[1]); err != nil {
+		if len(args) != 2 {
+			usageAndExit()
+		}
+		if _, err := loadV01Config(args[1], runOverrides{}); err != nil {
 			log.Fatal(err)
 		}
 		fmt.Printf("%s is valid\n", args[1])
 	case "run":
-		cfg, err := v01.LoadFile(args[1])
+		cfg, err := parseRunConfig(args[1:])
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -111,8 +115,45 @@ func runCommand(args []string) {
 	}
 }
 
+type runOverrides struct {
+	mqttBroker     string
+	transcriptPath string
+}
+
+func parseRunConfig(args []string) (v01.Config, error) {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	overrides := runOverrides{}
+	fs.StringVar(&overrides.mqttBroker, "mqtt", "", "override mqtt.broker")
+	fs.StringVar(&overrides.transcriptPath, "transcript", "", "override transcript.path")
+	if err := fs.Parse(args); err != nil {
+		return v01.Config{}, err
+	}
+	if fs.NArg() != 1 {
+		return v01.Config{}, fmt.Errorf("run requires exactly one config file")
+	}
+	return loadV01Config(fs.Arg(0), overrides)
+}
+
+func loadV01Config(path string, overrides runOverrides) (v01.Config, error) {
+	cfg, err := v01.LoadFile(path)
+	if err != nil {
+		return v01.Config{}, err
+	}
+	if overrides.mqttBroker != "" {
+		cfg.MQTT.Broker = overrides.mqttBroker
+	}
+	if overrides.transcriptPath != "" {
+		cfg.Transcript.Path = overrides.transcriptPath
+	}
+	if err := v01.Validate(cfg); err != nil {
+		return v01.Config{}, err
+	}
+	return cfg, nil
+}
+
 func usageAndExit() {
-	fmt.Fprintln(os.Stderr, "usage: diorama run <config.yaml> | diorama validate <config.yaml>")
+	fmt.Fprintln(os.Stderr, "usage: diorama run [--mqtt tcp://host:1883] [--transcript out.jsonl] <config.yaml> | diorama validate <config.yaml>")
 	os.Exit(2)
 }
 
