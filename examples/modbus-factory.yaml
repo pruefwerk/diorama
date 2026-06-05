@@ -1,0 +1,44 @@
+version: diorama.v0.2
+
+runtime:
+  duration: 2m
+  clock:
+    mode: fixed-tick
+    tick: 1s
+
+mqtt:
+  enabled: true
+  broker: tcp://localhost:1883
+  clientId: diorama-modbus-factory
+
+gateways:
+  - id: gw-factory
+    address: "0200000140000119"
+    online: true
+
+devices:
+  - id: factory-controller
+    gateway: gw-factory
+    protocol: modbus
+    modbus:
+      unitId: 1
+      holdingRegisters:
+        "301":
+          type: float64
+          value: 77.7
+          unit: "°C"
+        "302":
+          type: bool
+          value: false
+      writable:
+        - "302"
+
+faults:
+  - at: 30s
+    target: factory-controller
+    kind: warning
+    reason: simulated-device-timeout
+
+  - at: 60s
+    target: factory-controller
+    kind: recover

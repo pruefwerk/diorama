@@ -6,6 +6,8 @@ Diorama creates programmable miniature worlds for testing gateway and device beh
 
 Use it when you need repeatable connected-device scenarios that are easy to observe, distort, reset, and run in CI.
 
+The v0.2 scenario contract is documented in [docs/configuration/v0.2.md](docs/configuration/v0.2.md). It defines the next deterministic runtime plan format and is separate from the v0.1 proof runner below.
+
 ## Quickstart
 
 Start an MQTT broker:
