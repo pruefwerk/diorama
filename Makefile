@@ -13,7 +13,7 @@ IMAGE_VERSION ?= dev
 IMAGE_REVISION ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 KIND_CLUSTER ?= kind
 
-.PHONY: demo scenario test vet race integration emqx-image helm-template helm-lint compose-config docker-build kind-load kuttl-test public-scan vulncheck verify release-check
+.PHONY: demo scenario runtime-kernel test vet race integration emqx-image helm-template helm-lint compose-config docker-build kind-load kuttl-test public-scan vulncheck verify release-check
 
 demo:
 	$(GO) run ./cmd/diorama validate examples/house-and-factory.yaml
@@ -21,6 +21,9 @@ demo:
 
 scenario:
 	env GOCACHE=$(GOCACHE) $(GO) test ./internal/scenario/...
+
+runtime-kernel:
+	env GOCACHE=$(GOCACHE) $(GO) test ./internal/simruntime/... ./internal/transcript/...
 
 test:
 	env GOCACHE=$(GOCACHE) $(GO) test ./...
