@@ -23,9 +23,15 @@ type ClockConfig struct {
 }
 
 type MQTTConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	Broker   string `yaml:"broker,omitempty"`
-	ClientID string `yaml:"clientId,omitempty"`
+	Enabled   bool                `yaml:"enabled"`
+	Broker    string              `yaml:"broker,omitempty"`
+	ClientID  string              `yaml:"clientId,omitempty"`
+	Telemetry MQTTTelemetryConfig `yaml:"telemetry,omitempty"`
+}
+
+type MQTTTelemetryConfig struct {
+	GatewayTopic string `yaml:"gatewayTopic,omitempty"`
+	DeviceTopic  string `yaml:"deviceTopic,omitempty"`
 }
 
 type GatewayConfig struct {

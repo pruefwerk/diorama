@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +166,34 @@ func TestRuntimeFailsMissingAssertions(t *testing.T) {
 	assertEvent(t, writer.Snapshot(), EventAssertionFailed, 2*time.Minute, "assertion", "missing-fault")
 }
 
+func TestRuntimeSendsEventsToObservers(t *testing.T) {
+	observer := &recordingObserver{}
+	rt := Runtime{
+		Plan:       testPlan(),
+		Transcript: &transcript.MemoryWriter{},
+		Observers:  []Observer{observer},
+		Now:        fixedWallTime,
+	}
+	if err := rt.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertEvent(t, observer.events, EventGatewayOnline, 0, "gateway", "gw-factory")
+	assertEvent(t, observer.events, EventFaultApplied, 30*time.Second, "fault", "factory-controller")
+}
+
+func TestRuntimeReturnsObserverErrors(t *testing.T) {
+	observerErr := errors.New("publish failed")
+	rt := Runtime{
+		Plan:       testPlan(),
+		Transcript: &transcript.MemoryWriter{},
+		Observers:  []Observer{failingObserver{err: observerErr}},
+		Now:        fixedWallTime,
+	}
+	if err := rt.Run(context.Background()); !errors.Is(err, observerErr) {
+		t.Fatalf("Run error = %v, want %v", err, observerErr)
+	}
+}
+
 func TestJSONLTranscriptWriter(t *testing.T) {
 	var buf bytes.Buffer
 	writer := transcript.NewJSONLWriter(&buf)
@@ -185,6 +214,23 @@ func TestJSONLTranscriptWriter(t *testing.T) {
 	if got["simTime"] != "30s" || got["type"] != EventFaultApplied || got["target"] != "factory-controller" {
 		t.Fatalf("transcript record = %+v", got)
 	}
+}
+
+type recordingObserver struct {
+	events []Event
+}
+
+func (o *recordingObserver) Observe(_ context.Context, event Event) error {
+	o.events = append(o.events, event)
+	return nil
+}
+
+type failingObserver struct {
+	err error
+}
+
+func (o failingObserver) Observe(context.Context, Event) error {
+	return o.err
 }
 
 func assertEvent(t *testing.T, events []transcript.Event, eventType string, simTime time.Duration, source, target string) {

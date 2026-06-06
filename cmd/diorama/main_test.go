@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -148,8 +149,9 @@ func TestValidateScenarioReturnsV02Diagnostics(t *testing.T) {
 
 func TestRunV02PlanWritesTranscript(t *testing.T) {
 	transcriptPath := filepath.Join(t.TempDir(), "modbus-factory.jsonl")
+	scenarioPath := writeV02CLITestScenario(t, t.TempDir(), true)
 	err := runScenario(context.Background(), []string{
-		"../../examples/modbus-factory.yaml",
+		scenarioPath,
 		"--clock", "fast",
 		"--duration", "61s",
 		"--transcript", transcriptPath,
@@ -181,19 +183,39 @@ func TestRunV02PlanWritesTranscript(t *testing.T) {
 }
 
 func TestRunV02PlanReturnsAssertionFailure(t *testing.T) {
-	scenarioPath := filepath.Join(t.TempDir(), "missing-assertion.yaml")
-	if err := os.WriteFile(scenarioPath, []byte(`version: diorama.v0.2
+	scenarioPath := writeV02CLITestScenario(t, t.TempDir(), false)
+	err := runScenario(context.Background(), []string{
+		scenarioPath,
+		"--clock", "fast",
+		"--transcript", filepath.Join(t.TempDir(), "missing-assertion.jsonl"),
+	})
+	if err == nil {
+		t.Fatal("runScenario succeeded with missing assertion")
+	}
+	if !strings.Contains(err.Error(), "missing-fault") {
+		t.Fatalf("run error = %q, want assertion failure", err)
+	}
+}
+
+func writeV02CLITestScenario(t *testing.T, dir string, passingAssertion bool) string {
+	t.Helper()
+	assertionAt := "30s"
+	assertionName := "fault-is-applied"
+	if !passingAssertion {
+		assertionAt = "1s"
+		assertionName = "missing-fault"
+	}
+	scenarioPath := filepath.Join(dir, "scenario.yaml")
+	if err := os.WriteFile(scenarioPath, []byte(fmt.Sprintf(`version: diorama.v0.2
 
 runtime:
-  duration: 2s
+  duration: 2m
   clock:
     mode: fixed-tick
     tick: 1s
 
 mqtt:
-  enabled: true
-  broker: tcp://localhost:1883
-  clientId: diorama-test
+  enabled: false
 
 gateways:
   - id: gw-factory
@@ -210,26 +232,22 @@ devices:
           type: float64
           value: 77.7
 
+faults:
+  - at: 30s
+    target: factory-controller
+    kind: warning
+    reason: simulated-device-timeout
+
 assertions:
-  - name: missing-fault
+  - name: %s
     expect:
       event: fault.applied
       target: factory-controller
-      at: 1s
-`), 0o600); err != nil {
+      at: %s
+`, assertionName, assertionAt)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := runScenario(context.Background(), []string{
-		scenarioPath,
-		"--clock", "fast",
-		"--transcript", filepath.Join(t.TempDir(), "missing-assertion.jsonl"),
-	})
-	if err == nil {
-		t.Fatal("runScenario succeeded with missing assertion")
-	}
-	if !strings.Contains(err.Error(), "missing-fault") {
-		t.Fatalf("run error = %q, want assertion failure", err)
-	}
+	return scenarioPath
 }
 
 func TestParseRunConfigRequiresOneConfigPath(t *testing.T) {

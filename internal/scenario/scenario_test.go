@@ -48,6 +48,36 @@ func TestValidateRejectsUnknownAssertionTarget(t *testing.T) {
 	assertDiagnostic(t, "unknown-assertion-target.yaml", "assertions[0].expect.target", CodeUnknownReference)
 }
 
+func TestValidateRejectsInvalidTelemetryTemplate(t *testing.T) {
+	cfg, err := Load(filepath.Join("testdata", "valid", "modbus-factory.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MQTT.Telemetry.DeviceTopic = "diorama/{{ .ClientID "
+	diagnostics := Validate(cfg)
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Path == "mqtt.telemetry.deviceTopic" && diagnostic.Code == CodeInvalidValue {
+			return
+		}
+	}
+	t.Fatalf("diagnostics = %+v, want invalid telemetry template diagnostic", diagnostics)
+}
+
+func TestValidateRejectsUnknownTelemetryTemplateVariable(t *testing.T) {
+	cfg, err := Load(filepath.Join("testdata", "valid", "modbus-factory.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MQTT.Telemetry.DeviceTopic = "diorama/{{ .MissingVariable }}"
+	diagnostics := Validate(cfg)
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Path == "mqtt.telemetry.deviceTopic" && diagnostic.Code == CodeInvalidValue {
+			return
+		}
+	}
+	t.Fatalf("diagnostics = %+v, want unknown telemetry template variable diagnostic", diagnostics)
+}
+
 func TestLoadRejectsUnknownFields(t *testing.T) {
 	_, err := Load(filepath.Join("testdata", "invalid", "unknown-field.yaml"))
 	if err == nil {
@@ -84,6 +114,9 @@ func TestCompilePlanModbusFactory(t *testing.T) {
 	}
 	if plan.Runtime.Clock.Mode != ClockModeFixedTick || plan.Runtime.Clock.Tick != time.Second {
 		t.Fatalf("clock = %+v, want fixed-tick/1s", plan.Runtime.Clock)
+	}
+	if plan.MQTT.Telemetry.GatewayTopic != DefaultMQTTGatewayTelemetryTopic || plan.MQTT.Telemetry.DeviceTopic != DefaultMQTTDeviceTelemetryTopic {
+		t.Fatalf("mqtt telemetry = %+v, want default templates", plan.MQTT.Telemetry)
 	}
 	if len(plan.Gateways) != 1 || len(plan.Devices) != 1 || len(plan.Faults) != 2 || len(plan.Assertions) != 3 {
 		t.Fatalf("plan shape gateways=%d devices=%d faults=%d assertions=%d, want 1/1/2/3", len(plan.Gateways), len(plan.Devices), len(plan.Faults), len(plan.Assertions))

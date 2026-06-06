@@ -41,6 +41,7 @@ jobs:
           cache: true
       - run: make emqx-image
       - run: make integration
+      - run: make mqtt-telemetry-integration
 
   deployment:
     runs-on: ubuntu-latest

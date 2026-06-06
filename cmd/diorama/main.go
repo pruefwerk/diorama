@@ -15,6 +15,7 @@ import (
 
 	"diorama/internal/config"
 	"diorama/internal/controlapi"
+	"diorama/internal/mqtttelemetry"
 	"diorama/internal/runtime"
 	"diorama/internal/scenario"
 	"diorama/internal/simruntime"
@@ -245,7 +246,18 @@ func runV02Plan(ctx context.Context, path string, overrides runOverrides) error 
 		return err
 	}
 	defer closeWriter()
-	return (&simruntime.Runtime{Plan: plan, Transcript: writer}).Run(ctx)
+	var observers []simruntime.Observer
+	if plan.MQTT.Enabled {
+		publisher := mqtttelemetry.NewPublisher(plan, transportmqtt.NewPahoClient(plan.MQTT.Broker, plan.MQTT.ClientID))
+		if err := publisher.Connect(ctx); err != nil {
+			return err
+		}
+		defer func() {
+			_ = publisher.Disconnect(context.Background())
+		}()
+		observers = append(observers, publisher)
+	}
+	return (&simruntime.Runtime{Plan: plan, Transcript: writer, Observers: observers}).Run(ctx)
 }
 
 func loadScenarioVersion(path string) (string, error) {

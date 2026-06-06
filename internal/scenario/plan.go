@@ -14,6 +14,9 @@ type FaultKind string
 const (
 	ProtocolModbus Protocol = "modbus"
 
+	DefaultMQTTGatewayTelemetryTopic = "diorama/{{ .ClientID }}/gateways/{{ .GatewayID }}/events"
+	DefaultMQTTDeviceTelemetryTopic  = "diorama/{{ .ClientID }}/gateways/{{ .GatewayID }}/devices/{{ .DeviceID }}/events"
+
 	ClockModeFixedTick ClockMode = "fixed-tick"
 	ClockModeRealTime  ClockMode = "real-time"
 	ClockModeFast      ClockMode = "fast"
@@ -54,9 +57,15 @@ type ClockPlan struct {
 }
 
 type MQTTPlan struct {
-	Enabled  bool
-	Broker   string
-	ClientID string
+	Enabled   bool
+	Broker    string
+	ClientID  string
+	Telemetry MQTTTelemetryPlan
+}
+
+type MQTTTelemetryPlan struct {
+	GatewayTopic string
+	DeviceTopic  string
 }
 
 type GatewayPlan struct {

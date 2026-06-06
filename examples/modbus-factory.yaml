@@ -10,6 +10,9 @@ mqtt:
   enabled: true
   broker: tcp://localhost:1883
   clientId: diorama-modbus-factory
+  telemetry:
+    gatewayTopic: "diorama/{{ .ClientID }}/gateways/{{ .GatewayID }}/events"
+    deviceTopic: "diorama/{{ .ClientID }}/gateways/{{ .GatewayID }}/devices/{{ .DeviceID }}/events"
 
 gateways:
   - id: gw-factory

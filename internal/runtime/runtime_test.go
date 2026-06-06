@@ -717,7 +717,7 @@ func TestLifecycleTransitionsPersistGatewayStateToSQLite(t *testing.T) {
 	}
 	waitRuntimeGatewayLifecycle(t, rt, "gw-alpha-001", core.LifecycleOffline)
 
-	lifecycle, mqttConnected := waitSQLiteGatewayState(t, dbPath, "gw-alpha-001")
+	lifecycle, mqttConnected := waitSQLiteGatewayStateEquals(t, dbPath, "gw-alpha-001", core.LifecycleOffline, 0)
 	if lifecycle != string(core.LifecycleOffline) || mqttConnected != 0 {
 		t.Fatalf("persisted gateway state = lifecycle %q mqtt %d, want offline/0", lifecycle, mqttConnected)
 	}
@@ -2167,6 +2167,44 @@ func waitSQLiteGatewayState(t *testing.T, dbPath string, gatewayID string) (stri
 		case <-ticker.C:
 		case <-deadline:
 			t.Fatalf("gateway %s persisted state not readable: %v", gatewayID, lastErr)
+		}
+	}
+}
+
+func waitSQLiteGatewayStateEquals(t *testing.T, dbPath string, gatewayID string, wantLifecycle core.LifecycleState, wantMQTTConnected int) (string, int) {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	db.SetMaxOpenConns(1)
+	_, _ = db.Exec(`PRAGMA busy_timeout = 1000`)
+
+	deadline := time.After(time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	var lastLifecycle string
+	var lastMQTTConnected int
+	var lastErr error
+	for {
+		err := db.QueryRow(`SELECT lifecycle_state, mqtt_connected FROM gateway_state WHERE gateway_id = ?`, gatewayID).Scan(&lastLifecycle, &lastMQTTConnected)
+		if err == nil && lastLifecycle == string(wantLifecycle) && lastMQTTConnected == wantMQTTConnected {
+			return lastLifecycle, lastMQTTConnected
+		}
+		lastErr = err
+		select {
+		case <-ticker.C:
+		case <-deadline:
+			if lastErr != nil {
+				t.Fatalf("gateway %s persisted state not readable: %v", gatewayID, lastErr)
+			}
+			return lastLifecycle, lastMQTTConnected
 		}
 	}
 }

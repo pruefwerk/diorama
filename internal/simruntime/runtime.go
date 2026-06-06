@@ -27,11 +27,16 @@ type Runtime struct {
 	Plan       *scenario.Plan
 	Transcript transcript.Writer
 	Assertions *assertion.Engine
+	Observers  []Observer
 	Now        func() time.Time
 	Sleep      func(time.Duration)
 }
 
 type Event = transcript.Event
+
+type Observer interface {
+	Observe(context.Context, Event) error
+}
 
 func (r *Runtime) Run(ctx context.Context) error {
 	if r.Plan == nil {
@@ -65,13 +70,13 @@ func (r *Runtime) Run(ctx context.Context) error {
 			return err
 		}
 		if tickTimes[simTime] {
-			if err := emit(writer, assertions, Event{SimulationTime: simTime, WallTime: now(), Type: EventTick, Source: "runtime"}); err != nil {
+			if err := r.emit(ctx, writer, assertions, Event{SimulationTime: simTime, WallTime: now(), Type: EventTick, Source: "runtime"}); err != nil {
 				return err
 			}
 		}
 		for _, event := range schedule[simTime] {
 			event.WallTime = now()
-			if err := emit(writer, assertions, event); err != nil {
+			if err := r.emit(ctx, writer, assertions, event); err != nil {
 				return err
 			}
 		}
@@ -79,7 +84,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 			sleep(timeline[i+1] - simTime)
 		}
 	}
-	if err := emit(writer, assertions, Event{SimulationTime: r.Plan.Runtime.Duration, WallTime: now(), Type: EventCompleted, Source: "runtime"}); err != nil {
+	if err := r.emit(ctx, writer, assertions, Event{SimulationTime: r.Plan.Runtime.Duration, WallTime: now(), Type: EventCompleted, Source: "runtime"}); err != nil {
 		return err
 	}
 	results := assertions.Results()
@@ -88,7 +93,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		if !result.Passed {
 			eventType = EventAssertionFailed
 		}
-		if err := writer.Write(Event{
+		if err := r.emit(ctx, writer, nil, Event{
 			SimulationTime: r.Plan.Runtime.Duration,
 			WallTime:       now(),
 			Type:           eventType,
@@ -107,11 +112,21 @@ func (r *Runtime) Run(ctx context.Context) error {
 	return nil
 }
 
-func emit(writer transcript.Writer, assertions *assertion.Engine, event Event) error {
+func (r *Runtime) emit(ctx context.Context, writer transcript.Writer, assertions *assertion.Engine, event Event) error {
 	if err := writer.Write(event); err != nil {
 		return err
 	}
-	assertions.Observe(event)
+	if assertions != nil {
+		assertions.Observe(event)
+	}
+	for _, observer := range r.Observers {
+		if observer == nil {
+			continue
+		}
+		if err := observer.Observe(ctx, event); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

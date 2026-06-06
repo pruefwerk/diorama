@@ -13,7 +13,7 @@ IMAGE_VERSION ?= dev
 IMAGE_REVISION ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 KIND_CLUSTER ?= kind
 
-.PHONY: demo scenario runtime-kernel test vet race integration emqx-image helm-template helm-lint compose-config docker-build kind-load kuttl-test public-scan vulncheck verify release-check
+.PHONY: demo scenario runtime-kernel test vet race integration mqtt-telemetry-integration emqx-image helm-template helm-lint compose-config docker-build kind-load kuttl-test public-scan vulncheck verify release-check
 
 demo:
 	$(GO) run ./cmd/diorama validate examples/house-and-factory.yaml
@@ -36,6 +36,9 @@ race:
 
 integration:
 	env GOCACHE=$(GOCACHE) CGO_ENABLED=0 $(GO) test -tags integration ./internal/runtime -run TestMVPGatewayScenariosWith -count=1 -v
+
+mqtt-telemetry-integration:
+	env GOCACHE=$(GOCACHE) CGO_ENABLED=0 $(GO) test -tags integration ./internal/mqtttelemetry -run TestPublisherPublishesTelemetryToMosquitto -count=1 -v
 
 emqx-image:
 	$(DOCKER) manifest inspect $(EMQX_IMAGE) >/dev/null
