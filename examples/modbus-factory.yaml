@@ -42,3 +42,22 @@ faults:
   - at: 60s
     target: factory-controller
     kind: recover
+
+assertions:
+  - name: gateway-starts-online
+    expect:
+      event: gateway.online
+      target: gw-factory
+      at: 0s
+
+  - name: fault-is-applied
+    expect:
+      event: fault.applied
+      target: factory-controller
+      at: 30s
+
+  - name: recovery-is-staged
+    expect:
+      event: fault.recovered
+      target: factory-controller
+      at: 60s

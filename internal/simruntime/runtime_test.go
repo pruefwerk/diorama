@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +109,60 @@ func TestRuntimeReturnsContextCancellation(t *testing.T) {
 	if err := rt.Run(ctx); err != context.Canceled {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
+}
+
+func TestRuntimePassesAssertions(t *testing.T) {
+	plan := testPlan()
+	at := 30 * time.Second
+	plan.Assertions = []scenario.AssertionPlan{
+		{
+			Name: "fault-is-applied",
+			Expect: scenario.AssertionExpectPlan{
+				Event:  EventFaultApplied,
+				Target: "factory-controller",
+				At:     &at,
+			},
+		},
+	}
+	writer := &transcript.MemoryWriter{}
+	rt := Runtime{
+		Plan:       plan,
+		Transcript: writer,
+		Now:        fixedWallTime,
+	}
+	if err := rt.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertEvent(t, writer.Snapshot(), EventAssertionPassed, 2*time.Minute, "assertion", "fault-is-applied")
+}
+
+func TestRuntimeFailsMissingAssertions(t *testing.T) {
+	plan := testPlan()
+	at := 45 * time.Second
+	plan.Assertions = []scenario.AssertionPlan{
+		{
+			Name: "missing-fault",
+			Expect: scenario.AssertionExpectPlan{
+				Event:  EventFaultApplied,
+				Target: "factory-controller",
+				At:     &at,
+			},
+		},
+	}
+	writer := &transcript.MemoryWriter{}
+	rt := Runtime{
+		Plan:       plan,
+		Transcript: writer,
+		Now:        fixedWallTime,
+	}
+	err := rt.Run(context.Background())
+	if err == nil {
+		t.Fatal("Run succeeded with missing assertion")
+	}
+	if !strings.Contains(err.Error(), "missing-fault") {
+		t.Fatalf("Run error = %q, want assertion name", err)
+	}
+	assertEvent(t, writer.Snapshot(), EventAssertionFailed, 2*time.Minute, "assertion", "missing-fault")
 }
 
 func TestJSONLTranscriptWriter(t *testing.T) {

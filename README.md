@@ -59,13 +59,13 @@ make demo
 
 ## v0.2 Runtime Kernel
 
-The v0.2 path runs a compiled scenario plan through Diorama's deterministic runtime kernel and writes a JSONL transcript. It does not publish MQTT, execute Modbus behavior, or evaluate assertions yet.
+The v0.2 path runs a compiled scenario plan through Diorama's deterministic runtime kernel, writes a JSONL transcript, and evaluates assertions over emitted runtime events. It does not publish MQTT or execute Modbus behavior yet.
 
 ```bash
-go run ./cmd/diorama run examples/modbus-factory.yaml --clock fast --duration 31s --transcript ./out/modbus-factory.jsonl
+go run ./cmd/diorama run examples/modbus-factory.yaml --clock fast --transcript ./out/modbus-factory.jsonl
 ```
 
-The transcript records runtime ticks, gateway online state, scheduled faults, recoveries, and completion:
+The transcript records runtime ticks, gateway online state, scheduled faults, recoveries, assertion results, and completion. The command exits nonzero if a configured assertion is not observed:
 
 ```bash
 head -20 out/modbus-factory.jsonl

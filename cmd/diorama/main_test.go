@@ -151,7 +151,7 @@ func TestRunV02PlanWritesTranscript(t *testing.T) {
 	err := runScenario(context.Background(), []string{
 		"../../examples/modbus-factory.yaml",
 		"--clock", "fast",
-		"--duration", "31s",
+		"--duration", "61s",
 		"--transcript", transcriptPath,
 	})
 	if err != nil {
@@ -177,6 +177,58 @@ func TestRunV02PlanWritesTranscript(t *testing.T) {
 	}
 	if !foundFault {
 		t.Fatalf("transcript did not contain 30s fault event:\n%s", string(b))
+	}
+}
+
+func TestRunV02PlanReturnsAssertionFailure(t *testing.T) {
+	scenarioPath := filepath.Join(t.TempDir(), "missing-assertion.yaml")
+	if err := os.WriteFile(scenarioPath, []byte(`version: diorama.v0.2
+
+runtime:
+  duration: 2s
+  clock:
+    mode: fixed-tick
+    tick: 1s
+
+mqtt:
+  enabled: true
+  broker: tcp://localhost:1883
+  clientId: diorama-test
+
+gateways:
+  - id: gw-factory
+    address: "0200000140000119"
+
+devices:
+  - id: factory-controller
+    gateway: gw-factory
+    protocol: modbus
+    modbus:
+      unitId: 1
+      holdingRegisters:
+        "301":
+          type: float64
+          value: 77.7
+
+assertions:
+  - name: missing-fault
+    expect:
+      event: fault.applied
+      target: factory-controller
+      at: 1s
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := runScenario(context.Background(), []string{
+		scenarioPath,
+		"--clock", "fast",
+		"--transcript", filepath.Join(t.TempDir(), "missing-assertion.jsonl"),
+	})
+	if err == nil {
+		t.Fatal("runScenario succeeded with missing assertion")
+	}
+	if !strings.Contains(err.Error(), "missing-fault") {
+		t.Fatalf("run error = %q, want assertion failure", err)
 	}
 }
 

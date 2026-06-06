@@ -106,6 +106,7 @@ func runMVPGatewayScenarios(t *testing.T, ctx context.Context, brokerURL string,
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Stop)
+	waitForRuntimeReady(t, ctx, app)
 
 	client := transportmqtt.NewPahoClientWithOptions(brokerURL, "diorama-e2e-test", mqttOptions)
 	if err := client.Connect(ctx); err != nil {
@@ -182,11 +183,8 @@ func runMVPGatewayScenarios(t *testing.T, ctx context.Context, brokerURL string,
 	t.Run("MVP-2 device list request", func(t *testing.T) {
 		requestTopic := fmt.Sprintf("gateway/%s/requests/devices/%s", scenario.GatewayID, requestID)
 		payload := []byte(`{"operation":"list","resource":"devices"}`)
-		if err := client.Publish(ctx, transportmqtt.Message{Topic: requestTopic, Payload: payload}); err != nil {
-			t.Fatal(err)
-		}
 
-		msg := receiveMessage(t, ctx, responses)
+		msg := publishUntilMessage(t, ctx, client, transportmqtt.Message{Topic: requestTopic, Payload: payload}, responses)
 		if msg.Topic != responseTopic {
 			t.Fatalf("unexpected device list response topic: %s", msg.Topic)
 		}
@@ -222,11 +220,7 @@ func runMVPGatewayScenarios(t *testing.T, ctx context.Context, brokerURL string,
 	})
 
 	t.Run("MVP-3 retained reboot command", func(t *testing.T) {
-		if err := client.Publish(ctx, transportmqtt.Message{Topic: commandTopic, Payload: []byte("1"), Retain: true}); err != nil {
-			t.Fatal(err)
-		}
-
-		msg := receiveEmptyPayloadMessage(t, ctx, commandMessages)
+		msg := publishUntilEmptyPayloadMessage(t, ctx, client, transportmqtt.Message{Topic: commandTopic, Payload: []byte("1"), Retain: true}, commandMessages)
 		if msg.Topic != commandTopic {
 			t.Fatalf("unexpected command cleanup topic: %s", msg.Topic)
 		}
@@ -371,6 +365,44 @@ func receiveMessage(t *testing.T, ctx context.Context, messages <-chan transport
 	return transportmqtt.Message{}
 }
 
+func receiveMessageWithin(messages <-chan transportmqtt.Message, timeout time.Duration) (transportmqtt.Message, bool) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case msg := <-messages:
+		return msg, true
+	case <-timer.C:
+		return transportmqtt.Message{}, false
+	}
+}
+
+func publishUntilMessage(t *testing.T, ctx context.Context, client transportmqtt.Client, msg transportmqtt.Message, messages <-chan transportmqtt.Message) transportmqtt.Message {
+	t.Helper()
+
+	deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		attemptCtx, attemptCancel := context.WithTimeout(deadline, 2*time.Second)
+		err := client.Publish(attemptCtx, msg)
+		attemptCancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if received, ok := receiveMessageWithin(messages, 750*time.Millisecond); ok {
+			return received
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.Done():
+			t.Fatalf("timed out waiting for MQTT response on publish topic %s: %v", msg.Topic, deadline.Err())
+		}
+	}
+}
+
 func waitForGatewayLifecycle(t *testing.T, ctx context.Context, app *Runtime, gatewayID string, want core.LifecycleState) {
 	t.Helper()
 
@@ -389,6 +421,26 @@ func waitForGatewayLifecycle(t *testing.T, ctx context.Context, app *Runtime, ga
 	}
 }
 
+func waitForRuntimeReady(t *testing.T, ctx context.Context, app *Runtime) {
+	t.Helper()
+
+	deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		if checks := app.ReadinessChecks(); checks.Ready {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.Done():
+			t.Fatalf("runtime did not become ready: %+v", app.ReadinessChecks())
+		}
+	}
+}
+
 func receiveEmptyPayloadMessage(t *testing.T, ctx context.Context, messages <-chan transportmqtt.Message) transportmqtt.Message {
 	t.Helper()
 
@@ -396,6 +448,38 @@ func receiveEmptyPayloadMessage(t *testing.T, ctx context.Context, messages <-ch
 		msg := receiveMessage(t, ctx, messages)
 		if len(msg.Payload) == 0 {
 			return msg
+		}
+	}
+}
+
+func publishUntilEmptyPayloadMessage(t *testing.T, ctx context.Context, client transportmqtt.Client, msg transportmqtt.Message, messages <-chan transportmqtt.Message) transportmqtt.Message {
+	t.Helper()
+
+	deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		attemptCtx, attemptCancel := context.WithTimeout(deadline, 2*time.Second)
+		err := client.Publish(attemptCtx, msg)
+		attemptCancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			received, ok := receiveMessageWithin(messages, 750*time.Millisecond)
+			if !ok {
+				break
+			}
+			if len(received.Payload) == 0 {
+				return received
+			}
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.Done():
+			t.Fatalf("timed out waiting for retained command cleanup on topic %s: %v", msg.Topic, deadline.Err())
 		}
 	}
 }

@@ -3,12 +3,13 @@ package scenario
 const VersionV02 = "diorama.v0.2"
 
 type Config struct {
-	Version  string          `yaml:"version"`
-	Runtime  RuntimeConfig   `yaml:"runtime"`
-	MQTT     MQTTConfig      `yaml:"mqtt"`
-	Gateways []GatewayConfig `yaml:"gateways"`
-	Devices  []DeviceConfig  `yaml:"devices"`
-	Faults   []FaultConfig   `yaml:"faults,omitempty"`
+	Version    string            `yaml:"version"`
+	Runtime    RuntimeConfig     `yaml:"runtime"`
+	MQTT       MQTTConfig        `yaml:"mqtt"`
+	Gateways   []GatewayConfig   `yaml:"gateways"`
+	Devices    []DeviceConfig    `yaml:"devices"`
+	Faults     []FaultConfig     `yaml:"faults,omitempty"`
+	Assertions []AssertionConfig `yaml:"assertions,omitempty"`
 }
 
 type RuntimeConfig struct {
@@ -57,4 +58,16 @@ type FaultConfig struct {
 	Target string `yaml:"target"`
 	Kind   string `yaml:"kind"`
 	Reason string `yaml:"reason,omitempty"`
+}
+
+type AssertionConfig struct {
+	Name   string                `yaml:"name"`
+	Expect AssertionExpectConfig `yaml:"expect"`
+}
+
+type AssertionExpectConfig struct {
+	Event  string `yaml:"event"`
+	Source string `yaml:"source,omitempty"`
+	Target string `yaml:"target,omitempty"`
+	At     string `yaml:"at,omitempty"`
 }

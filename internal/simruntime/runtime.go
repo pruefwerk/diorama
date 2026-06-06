@@ -6,16 +6,19 @@ import (
 	"sort"
 	"time"
 
+	"diorama/internal/assertion"
 	"diorama/internal/scenario"
 	"diorama/internal/transcript"
 )
 
 const (
-	EventGatewayOnline  = "gateway.online"
-	EventFaultApplied   = "fault.applied"
-	EventFaultRecovered = "fault.recovered"
-	EventTick           = "runtime.tick"
-	EventCompleted      = "runtime.completed"
+	EventGatewayOnline   = "gateway.online"
+	EventFaultApplied    = "fault.applied"
+	EventFaultRecovered  = "fault.recovered"
+	EventTick            = "runtime.tick"
+	EventCompleted       = "runtime.completed"
+	EventAssertionPassed = "assertion.passed"
+	EventAssertionFailed = "assertion.failed"
 )
 
 var ErrPlanRequired = errors.New("scenario plan is required")
@@ -23,6 +26,7 @@ var ErrPlanRequired = errors.New("scenario plan is required")
 type Runtime struct {
 	Plan       *scenario.Plan
 	Transcript transcript.Writer
+	Assertions *assertion.Engine
 	Now        func() time.Time
 	Sleep      func(time.Duration)
 }
@@ -45,6 +49,10 @@ func (r *Runtime) Run(ctx context.Context) error {
 	if sleep == nil {
 		sleep = time.Sleep
 	}
+	assertions := r.Assertions
+	if assertions == nil {
+		assertions = assertion.NewEngine(r.Plan.Assertions)
+	}
 
 	schedule := compileSchedule(r.Plan)
 	tick := r.Plan.Runtime.Clock.Tick
@@ -57,13 +65,13 @@ func (r *Runtime) Run(ctx context.Context) error {
 			return err
 		}
 		if tickTimes[simTime] {
-			if err := writer.Write(Event{SimulationTime: simTime, WallTime: now(), Type: EventTick, Source: "runtime"}); err != nil {
+			if err := emit(writer, assertions, Event{SimulationTime: simTime, WallTime: now(), Type: EventTick, Source: "runtime"}); err != nil {
 				return err
 			}
 		}
 		for _, event := range schedule[simTime] {
 			event.WallTime = now()
-			if err := writer.Write(event); err != nil {
+			if err := emit(writer, assertions, event); err != nil {
 				return err
 			}
 		}
@@ -71,7 +79,40 @@ func (r *Runtime) Run(ctx context.Context) error {
 			sleep(timeline[i+1] - simTime)
 		}
 	}
-	return writer.Write(Event{SimulationTime: r.Plan.Runtime.Duration, WallTime: now(), Type: EventCompleted, Source: "runtime"})
+	if err := emit(writer, assertions, Event{SimulationTime: r.Plan.Runtime.Duration, WallTime: now(), Type: EventCompleted, Source: "runtime"}); err != nil {
+		return err
+	}
+	results := assertions.Results()
+	for _, result := range results {
+		eventType := EventAssertionPassed
+		if !result.Passed {
+			eventType = EventAssertionFailed
+		}
+		if err := writer.Write(Event{
+			SimulationTime: r.Plan.Runtime.Duration,
+			WallTime:       now(),
+			Type:           eventType,
+			Source:         "assertion",
+			Target:         result.Name,
+			Payload: map[string]any{
+				"message": result.Message,
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	if results.HasFailures() {
+		return results
+	}
+	return nil
+}
+
+func emit(writer transcript.Writer, assertions *assertion.Engine, event Event) error {
+	if err := writer.Write(event); err != nil {
+		return err
+	}
+	assertions.Observe(event)
+	return nil
 }
 
 func compileSchedule(plan *scenario.Plan) map[time.Duration][]Event {

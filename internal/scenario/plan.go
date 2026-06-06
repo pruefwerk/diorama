@@ -24,21 +24,23 @@ const (
 )
 
 type NormalizedScenario struct {
-	Version  string
-	Runtime  RuntimePlan
-	MQTT     MQTTPlan
-	Gateways []GatewayPlan
-	Devices  []DevicePlan
-	Faults   []FaultPlan
+	Version    string
+	Runtime    RuntimePlan
+	MQTT       MQTTPlan
+	Gateways   []GatewayPlan
+	Devices    []DevicePlan
+	Faults     []FaultPlan
+	Assertions []AssertionPlan
 }
 
 type Plan struct {
-	Version  string
-	Runtime  RuntimePlan
-	MQTT     MQTTPlan
-	Gateways map[GatewayID]GatewayPlan
-	Devices  map[DeviceID]DevicePlan
-	Faults   []FaultPlan
+	Version    string
+	Runtime    RuntimePlan
+	MQTT       MQTTPlan
+	Gateways   map[GatewayID]GatewayPlan
+	Devices    map[DeviceID]DevicePlan
+	Faults     []FaultPlan
+	Assertions []AssertionPlan
 }
 
 type RuntimePlan struct {
@@ -89,17 +91,30 @@ type FaultPlan struct {
 	Reason string
 }
 
+type AssertionPlan struct {
+	Name   string
+	Expect AssertionExpectPlan
+}
+
+type AssertionExpectPlan struct {
+	Event  string
+	Source string
+	Target string
+	At     *time.Duration
+}
+
 func Compile(ns *NormalizedScenario) (*Plan, Diagnostics) {
 	if ns == nil {
 		return nil, Diagnostics{diag("scenario", CodeRequiredField, "normalized scenario is required")}
 	}
 	plan := &Plan{
-		Version:  ns.Version,
-		Runtime:  ns.Runtime,
-		MQTT:     ns.MQTT,
-		Gateways: map[GatewayID]GatewayPlan{},
-		Devices:  map[DeviceID]DevicePlan{},
-		Faults:   append([]FaultPlan(nil), ns.Faults...),
+		Version:    ns.Version,
+		Runtime:    ns.Runtime,
+		MQTT:       ns.MQTT,
+		Gateways:   map[GatewayID]GatewayPlan{},
+		Devices:    map[DeviceID]DevicePlan{},
+		Faults:     append([]FaultPlan(nil), ns.Faults...),
+		Assertions: append([]AssertionPlan(nil), ns.Assertions...),
 	}
 	for _, gateway := range ns.Gateways {
 		plan.Gateways[gateway.ID] = gateway
