@@ -27,6 +27,10 @@ func Normalize(cfg *Config) (*NormalizedScenario, Diagnostics) {
 			Enabled:  cfg.MQTT.Enabled,
 			Broker:   cfg.MQTT.Broker,
 			ClientID: cfg.MQTT.ClientID,
+			Telemetry: MQTTTelemetryPlan{
+				GatewayTopic: defaultString(cfg.MQTT.Telemetry.GatewayTopic, DefaultMQTTGatewayTelemetryTopic),
+				DeviceTopic:  defaultString(cfg.MQTT.Telemetry.DeviceTopic, DefaultMQTTDeviceTelemetryTopic),
+			},
 		},
 		Gateways:   make([]GatewayPlan, 0, len(cfg.Gateways)),
 		Devices:    make([]DevicePlan, 0, len(cfg.Devices)),
@@ -78,6 +82,13 @@ func Normalize(cfg *Config) (*NormalizedScenario, Diagnostics) {
 		})
 	}
 	return normalized, nil
+}
+
+func defaultString(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
 }
 
 func normalizeModbus(modbus *ModbusConfig) *ModbusPlan {

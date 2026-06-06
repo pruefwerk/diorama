@@ -1,8 +1,10 @@
 package scenario
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
+	"text/template"
 	"time"
 )
 
@@ -65,6 +67,34 @@ func validateMQTT(mqtt MQTTConfig) Diagnostics {
 	}
 	if mqtt.ClientID == "" {
 		diagnostics = append(diagnostics, diag("mqtt.clientId", CodeRequiredField, "mqtt clientId is required when mqtt.enabled=true"))
+	}
+	diagnostics = append(diagnostics, validateMQTTTelemetry(mqtt.Telemetry)...)
+	return diagnostics
+}
+
+func validateMQTTTelemetry(telemetry MQTTTelemetryConfig) Diagnostics {
+	var diagnostics Diagnostics
+	for path, value := range map[string]string{
+		"mqtt.telemetry.gatewayTopic": telemetry.GatewayTopic,
+		"mqtt.telemetry.deviceTopic":  telemetry.DeviceTopic,
+	} {
+		if value == "" {
+			continue
+		}
+		tmpl, err := template.New(path).Option("missingkey=error").Parse(value)
+		if err != nil {
+			diagnostics = append(diagnostics, diag(path, CodeInvalidValue, fmt.Sprintf("invalid topic template: %v", err)))
+			continue
+		}
+		if err := tmpl.Execute(&bytes.Buffer{}, map[string]string{
+			"ClientID":       "client",
+			"GatewayID":      "gateway",
+			"GatewayAddress": "address",
+			"DeviceID":       "device",
+			"EventType":      "event",
+		}); err != nil {
+			diagnostics = append(diagnostics, diag(path, CodeInvalidValue, fmt.Sprintf("invalid topic template: %v", err)))
+		}
 	}
 	return diagnostics
 }

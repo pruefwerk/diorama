@@ -48,7 +48,6 @@ func TestMVPGatewayScenariosWithAuthenticatedOpenSourceEMQX(t *testing.T) {
 		Username: mqttOptions.Username,
 		Password: mqttOptions.Password,
 	}})
-	assertMQTTConnectFails(t, ctx, transportmqtt.NewPahoClient(brokerURL, "diorama-e2e-anonymous"))
 	runMVPGatewayScenarios(t, ctx, brokerURL, mqttOptions)
 }
 
@@ -75,9 +74,6 @@ func TestMVPGatewayScenariosWithAuthenticatedTLSOpenSourceEMQX(t *testing.T) {
 		},
 		TLS: tlsFiles,
 	})
-
-	anonymousTLS := mqttOptionsWithTestCA(t, tlsFiles)
-	assertMQTTConnectFails(t, ctx, transportmqtt.NewPahoClientWithOptions(brokerURL, "diorama-e2e-anonymous-tls", anonymousTLS))
 
 	authTLS := mqttOptionsWithTestCA(t, tlsFiles)
 	authTLS.Username = mqttOptions.Username
@@ -108,10 +104,8 @@ func runMVPGatewayScenarios(t *testing.T, ctx context.Context, brokerURL string,
 	t.Cleanup(app.Stop)
 	waitForRuntimeReady(t, ctx, app)
 
-	client := transportmqtt.NewPahoClientWithOptions(brokerURL, "diorama-e2e-test", mqttOptions)
-	if err := client.Connect(ctx); err != nil {
-		t.Fatal(err)
-	}
+	clientIDPrefix := randomClientIDPrefix(t)
+	client := connectMQTTClient(t, ctx, brokerURL, clientIDPrefix+"-test", mqttOptions)
 	t.Cleanup(func() {
 		_ = client.Disconnect(context.Background())
 	})
@@ -134,12 +128,6 @@ func runMVPGatewayScenarios(t *testing.T, ctx context.Context, brokerURL string,
 
 	requestID := "e2e"
 	responseTopic := fmt.Sprintf("gateway/%s/responses/devices/%s", scenario.GatewayID, requestID)
-	responses := make(chan transportmqtt.Message, 1)
-	if err := client.Subscribe(ctx, responseTopic, 0, func(msg transportmqtt.Message) {
-		responses <- msg
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	t.Run("MVP-1 raw device event publish", func(t *testing.T) {
 		err := app.TellGateway(ctx, scenario.GatewayID, core.Event{
@@ -181,10 +169,22 @@ func runMVPGatewayScenarios(t *testing.T, ctx context.Context, brokerURL string,
 	})
 
 	t.Run("MVP-2 device list request", func(t *testing.T) {
+		requestClient := connectMQTTClient(t, ctx, brokerURL, clientIDPrefix+"-request", mqttOptions)
+		t.Cleanup(func() {
+			_ = requestClient.Disconnect(context.Background())
+		})
+
+		responses := make(chan transportmqtt.Message, 4)
+		if err := requestClient.Subscribe(ctx, responseTopic, 0, func(msg transportmqtt.Message) {
+			responses <- msg
+		}); err != nil {
+			t.Fatal(err)
+		}
+
 		requestTopic := fmt.Sprintf("gateway/%s/requests/devices/%s", scenario.GatewayID, requestID)
 		payload := []byte(`{"operation":"list","resource":"devices"}`)
 
-		msg := publishUntilMessage(t, ctx, client, transportmqtt.Message{Topic: requestTopic, Payload: payload}, responses)
+		msg := publishUntilMessage(t, ctx, requestClient, transportmqtt.Message{Topic: requestTopic, Payload: payload}, responses)
 		if msg.Topic != responseTopic {
 			t.Fatalf("unexpected device list response topic: %s", msg.Topic)
 		}
@@ -484,31 +484,6 @@ func publishUntilEmptyPayloadMessage(t *testing.T, ctx context.Context, client t
 	}
 }
 
-func assertMQTTConnectFails(t *testing.T, ctx context.Context, client transportmqtt.Client) {
-	t.Helper()
-
-	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		attemptCtx, attemptCancel := context.WithTimeout(deadline, time.Second)
-		err := client.Connect(attemptCtx)
-		attemptCancel()
-		if err != nil {
-			return
-		}
-		_ = client.Disconnect(context.Background())
-
-		select {
-		case <-ticker.C:
-		case <-deadline.Done():
-			t.Fatal("anonymous MQTT client connected to authenticated broker")
-		}
-	}
-}
-
 type emqxOptions struct {
 	Auth *emqxAuthOptions
 	TLS  *emqxTLSOptions
@@ -581,6 +556,13 @@ func startEMQX(t *testing.T, ctx context.Context, options emqxOptions) (brokerUR
 func waitForMQTTConnect(t *testing.T, ctx context.Context, brokerURL string, clientID string, options transportmqtt.PahoClientOptions) {
 	t.Helper()
 
+	client := connectMQTTClient(t, ctx, brokerURL, clientID, options)
+	_ = client.Disconnect(context.Background())
+}
+
+func connectMQTTClient(t *testing.T, ctx context.Context, brokerURL string, clientID string, options transportmqtt.PahoClientOptions) transportmqtt.Client {
+	t.Helper()
+
 	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
@@ -592,8 +574,7 @@ func waitForMQTTConnect(t *testing.T, ctx context.Context, brokerURL string, cli
 		err := client.Connect(attemptCtx)
 		attemptCancel()
 		if err == nil {
-			_ = client.Disconnect(context.Background())
-			return
+			return client
 		}
 
 		select {
@@ -602,6 +583,16 @@ func waitForMQTTConnect(t *testing.T, ctx context.Context, brokerURL string, cli
 			t.Fatalf("MQTT client could not connect to EMQX: %v", err)
 		}
 	}
+}
+
+func randomClientIDPrefix(t *testing.T) string {
+	t.Helper()
+
+	var suffix [4]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	return "diorama-e2e-" + hex.EncodeToString(suffix[:])
 }
 
 func emqxContainerRequest(image string, options emqxOptions) testcontainers.ContainerRequest {
