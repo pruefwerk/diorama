@@ -27,12 +27,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.25.11'
           cache: true
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - uses: helm/kind-action@v1
         with:
           cluster_name: diorama
@@ -40,8 +40,8 @@ jobs:
       - run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - run: go install github.com/kudobuilder/kuttl/cmd/kubectl-kuttl@v0.25.0
       - run: KIND_CLUSTER=diorama IMAGE_PULL_POLICY=Never make release-check
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         if: github.event_name != 'workflow_dispatch' || inputs.push_image == 'true'
         with:
           registry: ghcr.io
@@ -50,7 +50,7 @@ jobs:
       - id: image
         shell: bash
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/metadata-action@v5
+      - uses: docker/metadata-action@v6
         id: meta
         with:
           images: ${{ steps.image.outputs.name }}
@@ -59,7 +59,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: deployments/docker-compose/Dockerfile
