@@ -5,7 +5,7 @@ WORKDIR /src
 COPY . .
 RUN GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/diorama ./cmd/diorama
 
-FROM alpine:3.22
+FROM alpine:3.24
 
 ARG IMAGE_VERSION=dev
 ARG IMAGE_REVISION=unknown
